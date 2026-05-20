@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Snake — linked-list edition</title>
+<style>
+  :root {
+    --bg:        #0b1020;
+    --bg-2:      #0f1530;
+    --panel:     #141a36;
+    --grid:      #1a2148;
+    --grid-2:    #161c3e;
+    --wall:      #2a346a;
+    --text:      #e7ecff;
+    --dim:       #8892c4;
+    --accent:    #6ee7ff;
+    --head:      #6ee7b8;
+    --body:      #36c08a;
+    --food:      #ff5a7a;
+    --fruit:     #ffd166;
+    --obst:      #b385ff;
+    --shadow:    0 30px 80px -20px rgba(0,0,0,.6);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: radial-gradient(1200px 800px at 70% -10%, #1a234d 0%, var(--bg) 60%) fixed;
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .app {
+    height: 100vh; width: 100vw;
+    display: grid; place-items: center;
+    padding: 24px;
+  }
+  .stage {
+    width: min(1100px, 100%);
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 820px) {
+    .stage { grid-template-columns: 1fr; }
+    .side  { order: 2; }
+  }
+
+  /* ---------- Title ---------- */
+  .titlebar {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 14px; padding: 0 4px;
+  }
+  .brand {
+    font-weight: 800; letter-spacing: -0.02em;
+    font-size: 28px; line-height: 1;
+    background: linear-gradient(90deg, #6ee7ff, #b385ff 60%, #ffd166);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .brand .dot { color: var(--food); -webkit-text-fill-color: var(--food); }
+  .tag { color: var(--dim); font-size: 13px; }
+
+  /* ---------- Board ---------- */
+  .board-wrap {
+    position: relative;
+    background: linear-gradient(180deg, var(--panel), var(--bg-2));
+    border: 1px solid #232a55;
+    border-radius: 20px;
+    padding: 14px;
+    box-shadow: var(--shadow);
+  }
+  canvas {
+    display: block; width: 100%; height: auto;
+    border-radius: 12px;
+    background:
+      linear-gradient(180deg, var(--grid) 0%, var(--grid-2) 100%);
+    image-rendering: pixelated;
+  }
+
+  /* ---------- Overlay (start / pause / game over) ---------- */
+  .overlay {
+    position: absolute; inset: 14px;
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+    background: rgba(11,16,32,.78);
+    display: grid; place-items: center;
+    padding: 24px;
+    transition: opacity .2s ease;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .card {
+    text-align: center; max-width: 460px;
+  }
+  .card h1 {
+    margin: 0 0 6px; font-size: 36px; letter-spacing: -0.02em;
+    background: linear-gradient(90deg, #6ee7ff, #b385ff);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .card h2 {
+    margin: 0 0 14px; font-size: 26px; color: var(--food);
+    letter-spacing: -0.01em;
+  }
+  .card p { margin: 6px 0 14px; color: var(--dim); line-height: 1.55; }
+  .keys {
+    display: grid; grid-template-columns: auto 1fr; gap: 6px 14px;
+    font-size: 14px; margin: 14px auto; max-width: 320px; text-align: left;
+  }
+  .keys kbd {
+    background: #1d2553; border: 1px solid #2c356e; border-bottom-width: 2px;
+    border-radius: 6px; padding: 2px 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text); font-size: 12px;
+  }
+  .keys span { color: var(--dim); align-self: center; }
+  .keys .kgroup { display: flex; gap: 4px; align-items: center; justify-self: start; }
+  .btnrow { display: flex; gap: 10px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+  button {
+    appearance: none; border: 0; cursor: pointer;
+    font: inherit; font-weight: 600;
+    padding: 10px 18px; border-radius: 10px;
+    background: linear-gradient(180deg, #6ee7ff, #45c0e0);
+    color: #052430;
+    box-shadow: 0 6px 18px -6px rgba(110,231,255,.5), inset 0 1px 0 rgba(255,255,255,.4);
+    transition: transform .08s ease, filter .15s ease;
+  }
+  button.ghost {
+    background: transparent; color: var(--text);
+    border: 1px solid #2c356e; box-shadow: none;
+  }
+  button:hover { filter: brightness(1.05); }
+  button:active { transform: translateY(1px); }
+  button.danger {
+    background: linear-gradient(180deg, #ff7a92, #ff5a7a);
+    color: #2a0613;
+    box-shadow: 0 6px 18px -6px rgba(255,90,122,.5), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+
+  /* ---------- Side panel ---------- */
+  .side {
+    display: grid; gap: 14px;
+  }
+  .panel {
+    background: linear-gradient(180deg, var(--panel), var(--bg-2));
+    border: 1px solid #232a55;
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: var(--shadow);
+  }
+  .panel h3 {
+    margin: 0 0 12px; font-size: 12px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--dim); font-weight: 700;
+  }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat .label { font-size: 11px; color: var(--dim); letter-spacing: .08em; text-transform: uppercase; }
+  .stat .value { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+  .stat .value.accent { color: var(--accent); }
+  .stat .value.warn   { color: var(--fruit); }
+
+  .legend { display: grid; gap: 8px; font-size: 13px; }
+  .legend .row { display: flex; align-items: center; gap: 10px; color: var(--dim); }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; }
+
+  .themes { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    cursor: pointer; user-select: none;
+    background: #1a2148; color: var(--text);
+    border: 1px solid #2c356e;
+    padding: 6px 12px; border-radius: 999px; font-size: 12px;
+  }
+  .chip[aria-pressed="true"] {
+    background: linear-gradient(180deg, #6ee7ff33, #6ee7ff14);
+    border-color: #6ee7ff66; color: var(--accent);
+  }
+
+  /* Touch controls */
+  .touch {
+    display: none;
+    grid-template-columns: repeat(3, 56px);
+    grid-template-rows: repeat(3, 56px);
+    gap: 6px; justify-content: center; margin-top: 14px;
+  }
+  .touch button {
+    background: #1a2148; color: var(--text); border: 1px solid #2c356e;
+    border-radius: 12px; padding: 0; font-size: 20px;
+    box-shadow: none;
+  }
+  .touch .sp { visibility: hidden; }
+  @media (hover: none) and (pointer: coarse) { .touch { display: grid; } }
+
+  .foot { margin-top: 10px; color: var(--dim); font-size: 12px; text-align: center; }
+  .foot code { color: var(--accent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage">
+    <main>
+      <div class="titlebar">
+        <div class="brand">snake<span class="dot">.</span></div>
+        <div class="tag">a linked-list snake — built in the browser</div>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="game" width="640" height="480" aria-label="snake game board"></canvas>
+
+        <!-- Start overlay -->
+        <div class="overlay" id="overlayStart">
+          <div class="card">
+            <h1>Snake</h1>
+            <p>Eat the red food to grow. Don't bite your own tail. Speed climbs with every level.</p>
+            <div class="keys">
+              <div class="kgroup"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div> <span>or arrow keys — move</span>
+              <div class="kgroup"><kbd>P</kbd></div>   <span>pause / resume</span>
+              <div class="kgroup"><kbd>R</kbd></div>   <span>restart</span>
+              <div class="kgroup"><kbd>Esc</kbd></div> <span>quit to menu</span>
+            </div>
+            <div class="btnrow">
+              <button id="btnStart">Start game</button>
+              <button id="btnHow" class="ghost">How it works</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pause overlay -->
+        <div class="overlay hidden" id="overlayPause">
+          <div class="card">
+            <h1>Paused</h1>
+            <p>Take a breath. The snake will wait.</p>
+            <div class="btnrow">
+              <button id="btnResume">Resume</button>
+              <button id="btnQuit" class="ghost">Quit to menu</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game over overlay -->
+        <div class="overlay hidden" id="overlayOver">
+          <div class="card">
+            <h2>Game over</h2>
+            <p id="overText">You scored 0 points.</p>
+            <div class="btnrow">
+              <button id="btnRestart" class="danger">Restart</button>
+              <button id="btnMenu" class="ghost">Main menu</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- How-it-works overlay -->
+        <div class="overlay hidden" id="overlayHow">
+          <div class="card" style="max-width:520px;text-align:left">
+            <h1 style="text-align:center">Under the hood</h1>
+            <p>The snake's body is a <b>singly linked list</b> of <code>Node { x, y, next }</code>.</p>
+            <p>
+              On every tick we run two linked-list operations:
+              <br/>• <b>insertHead</b> — push a new node onto the front (the new head)
+              <br/>• <b>deleteTail</b> — drop the last node (so length stays the same)
+            </p>
+            <p>When the head lands on food we <b>skip deleteTail</b> — the tail is kept, so the snake grows by one segment. That single asymmetry is the whole trick.</p>
+            <div class="btnrow"><button id="btnHowClose">Got it</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touch controls (mobile) -->
+      <div class="touch" aria-hidden="true">
+        <div class="sp"></div><button data-dir="up">▲</button><div class="sp"></div>
+        <button data-dir="left">◀</button><button id="tpause">❚❚</button><button data-dir="right">▶</button>
+        <div class="sp"></div><button data-dir="down">▼</button><div class="sp"></div>
+      </div>
+    </main>
+
+    <aside class="side">
+      <div class="panel">
+        <h3>Stats</h3>
+        <div class="stats">
+          <div class="stat"><div class="label">Score</div><div class="value accent" id="sScore">0</div></div>
+          <div class="stat"><div class="label">High</div><div class="value warn"   id="sHigh">0</div></div>
+          <div class="stat"><div class="label">Level</div><div class="value"        id="sLevel">1</div></div>
+          <div class="stat"><div class="label">Length</div><div class="value"       id="sLen">4</div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Legend</h3>
+        <div class="legend">
+          <div class="row"><span class="swatch" style="background:var(--head)"></span> Snake head</div>
+          <div class="row"><span class="swatch" style="background:var(--body)"></span> Snake body</div>
+          <div class="row"><span class="swatch" style="background:var(--food)"></span> Food (+10, grow)</div>
+          <div class="row"><span class="swatch" style="background:var(--fruit)"></span> Bonus fruit (+50, timed)</div>
+          <div class="row"><span class="swatch" style="background:var(--obst)"></span> Obstacle (appears on level-up)</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Theme</h3>
+        <div class="themes" id="themes">
+          <div class="chip" data-theme="midnight" aria-pressed="true">Midnight</div>
+          <div class="chip" data-theme="mint"     aria-pressed="false">Mint</div>
+          <div class="chip" data-theme="sunset"   aria-pressed="false">Sunset</div>
+        </div>
+        <div class="foot">High score saves to <code>localStorage</code></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+ *  Snake — browser edition.  Mirrors the C version's linked-list design.
+ *
+ *  Each body segment is a Node { x, y, next }.
+ *
+ *  moveSnake()  = insertHead() + deleteTail()
+ *  growSnake()  = insertHead() only   (tail kept → length grows)
+ * ===================================================================== */
+
+(() => {
+  // ---------- Config ----------
+  const COLS = 32, ROWS = 24;
+  const CELL = 20;                 // logical px per cell
+  const START_LEN  = 4;
+  const BASE_DELAY = 140;          // ms per tick at level 1
+  const MIN_DELAY  = 55;
+  const LEVEL_STEP = 5;            // foods per level-up
+  const BONUS_EVERY = 4;           // every Nth food spawns a bonus
+  const BONUS_TTL  = 60;           // ticks the bonus stays
+  const MAX_OBST   = 12;
+
+  // ---------- DOM ----------
+  const canvas = document.getElementById('game');
+  const ctx    = canvas.getContext('2d');
+  const sScore = document.getElementById('sScore');
+  const sHigh  = document.getElementById('sHigh');
+  const sLevel = document.getElementById('sLevel');
+  const sLen   = document.getElementById('sLen');
+
+  const ovStart = document.getElementById('overlayStart');
+  const ovPause = document.getElementById('overlayPause');
+  const ovOver  = document.getElementById('overlayOver');
+  const ovHow   = document.getElementById('overlayHow');
+  const overText= document.getElementById('overText');
+
+  // Size the canvas in CSS px while drawing at logical resolution
+  function fitCanvas() {
+    canvas.width  = COLS * CELL;
+    canvas.height = ROWS * CELL;
+  }
+  fitCanvas();
+
+  // ---------- Theme palette (resolved from CSS vars + tweaks) ----------
+  const themes = {
+    midnight: { head:'#6ee7b8', body:'#36c08a', food:'#ff5a7a', fruit:'#ffd166', obst:'#b385ff',
+                grid:'#1a2148', grid2:'#161c3e', wall:'#2a346a' },
+    mint:     { head:'#34d399', body:'#0f9d6b', food:'#ef4444', fruit:'#f59e0b', obst:'#6366f1',
+                grid:'#0f1f1a', grid2:'#0b1a16', wall:'#13473a' },
+    sunset:   { head:'#fde68a', body:'#f59e0b', food:'#fb7185', fruit:'#a78bfa', obst:'#22d3ee',
+                grid:'#2a1530', grid2:'#231029', wall:'#5a2a55' },
+  };
+  let theme = themes.midnight;
+
+  // ---------- Linked-list Node ----------
+  // Each node holds a grid coord and a pointer to the next body segment.
+  function createNode(x, y) { return { x, y, next: null }; }
+
+  // ---------- Game state ----------
+  let state;
+
+  function newState() {
+    return {
+      head: null, tail: null, length: 0,
+      dir: 'right', pendingDir: 'right',
+      food: null, bonus: null, bonusTicks: 0,
+      obstacles: [],
+      score: 0, level: 1, foodsEaten: 0,
+      delay: BASE_DELAY,
+      paused: false, gameOver: false, running: false,
+      lastTick: 0,
+    };
+  }
+
+  // Build the initial snake using insertHead-style appends ------------
+  function initSnake(s) {
+    const x0 = Math.floor(COLS / 2);
+    const y0 = Math.floor(ROWS / 2);
+    s.head = createNode(x0, y0);
+    s.tail = s.head;
+    s.length = 1;
+    for (let i = 1; i < START_LEN; i++) {
+      const n = createNode(x0 - i, y0);
+      s.tail.next = n;
+      s.tail = n;
+      s.length++;
+    }
+  }
+
+  // ---------- Linked-list operations ----------
+
+  // insertHead — push a new node onto the FRONT.  O(1).
+  function insertHead(s, x, y) {
+    const n = createNode(x, y);
+    n.next = s.head;
+    s.head = n;
+    if (!s.tail) s.tail = n;
+  }
+
+  // deleteTail — drop the LAST node.  O(n) — fine for tiny lists.
+  function deleteTail(s) {
+    if (!s.head || !s.head.next) return;
+    let prev = s.head;
+    while (prev.next && prev.next.next) prev = prev.next;
+    prev.next = null;
+    s.tail = prev;
+  }
+
+  // moveSnake — slide forward.  insertHead + deleteTail, length preserved.
+  function moveSnake(s, nx, ny) {
+    insertHead(s, nx, ny);
+    deleteTail(s);
+  }
+
+  // growSnake — eat food.  insertHead only, no deleteTail → +1 segment.
+  function growSnake(s, nx, ny) {
+    insertHead(s, nx, ny);
+    s.length++;
+  }
+
+  // ---------- Helpers ----------
+  function cellOnSnake(s, x, y) {
+    for (let p = s.head; p; p = p.next)
+      if (p.x === x && p.y === y) return true;
+    return false;
+  }
+  function cellIsObstacle(s, x, y) {
+    return s.obstacles.some(o => o.x === x && o.y === y);
+  }
+  // detectCollision — walls, body (optionally ignoring head), obstacles
+  function detectCollision(s, x, y, ignoreHead) {
+    if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return true;
+    let p = s.head;
+    if (ignoreHead && p) p = p.next;
+    for (; p; p = p.next) if (p.x === x && p.y === y) return true;
+    return cellIsObstacle(s, x, y);
+  }
+
+  // generateFood — pick a random empty cell
+  function generateFood(s, bonus = false) {
+    for (let tries = 0; tries < 2000; tries++) {
+      const x = Math.floor(Math.random() * COLS);
+      const y = Math.floor(Math.random() * ROWS);
+      if (cellOnSnake(s, x, y)) continue;
+      if (cellIsObstacle(s, x, y)) continue;
+      if (s.food && s.food.x === x && s.food.y === y) continue;
+      if (bonus) { s.bonus = { x, y }; s.bonusTicks = BONUS_TTL; }
+      else       { s.food  = { x, y }; }
+      return;
+    }
+  }
+
+  function addObstacle(s) {
+    if (s.obstacles.length >= MAX_OBST) return;
+    for (let tries = 0; tries < 500; tries++) {
+      const x = 1 + Math.floor(Math.random() * (COLS - 2));
+      const y = 1 + Math.floor(Math.random() * (ROWS - 2));
+      if (cellOnSnake(s, x, y)) continue;
+      if (cellIsObstacle(s, x, y)) continue;
+      if (s.food && s.food.x === x && s.food.y === y) continue;
+      if (Math.abs(x - s.head.x) < 4 && Math.abs(y - s.head.y) < 4) continue;
+      s.obstacles.push({ x, y });
+      return;
+    }
+  }
+
+  // ---------- Input ----------
+  function setDir(d) {
+    const opp = { up: 'down', down: 'up', left: 'right', right: 'left' };
+    if (opp[state.dir] === d) return;
+    state.pendingDir = d;
+  }
+  function onKey(e) {
+    const k = e.key.toLowerCase();
+    if (k === 'w' || k === 'arrowup')    { setDir('up');    e.preventDefault(); }
+    else if (k === 's' || k === 'arrowdown')  { setDir('down');  e.preventDefault(); }
+    else if (k === 'a' || k === 'arrowleft')  { setDir('left');  e.preventDefault(); }
+    else if (k === 'd' || k === 'arrowright') { setDir('right'); e.preventDefault(); }
+    else if (k === 'p') togglePause();
+    else if (k === 'r') {
+      if (state.gameOver || state.running) { restart(); }
+    }
+    else if (k === 'escape') {
+      if (state.running) quitToMenu();
+    }
+  }
+  window.addEventListener('keydown', onKey);
+
+  // touch
+  document.querySelectorAll('.touch [data-dir]').forEach(b => {
+    b.addEventListener('click', () => setDir(b.dataset.dir));
+  });
+  document.getElementById('tpause').addEventListener('click', togglePause);
+
+  // ---------- Buttons ----------
+  document.getElementById('btnStart').onclick   = startGame;
+  document.getElementById('btnHow').onclick     = () => show(ovHow);
+  document.getElementById('btnHowClose').onclick= () => hide(ovHow);
+  document.getElementById('btnResume').onclick  = togglePause;
+  document.getElementById('btnQuit').onclick    = quitToMenu;
+  document.getElementById('btnRestart').onclick = restart;
+  document.getElementById('btnMenu').onclick    = quitToMenu;
+
+  // theme chips
+  document.querySelectorAll('#themes .chip').forEach(c => {
+    c.addEventListener('click', () => {
+      document.querySelectorAll('#themes .chip').forEach(x => x.setAttribute('aria-pressed','false'));
+      c.setAttribute('aria-pressed','true');
+      theme = themes[c.dataset.theme] || themes.midnight;
+      // also reflect in CSS so legend swatches update
+      const r = document.documentElement.style;
+      r.setProperty('--head', theme.head);
+      r.setProperty('--body', theme.body);
+      r.setProperty('--food', theme.food);
+      r.setProperty('--fruit', theme.fruit);
+      r.setProperty('--obst', theme.obst);
+      r.setProperty('--grid', theme.grid);
+      r.setProperty('--grid-2', theme.grid2);
+      draw();
+    });
+  });
+
+  // ---------- High score ----------
+  let highScore = parseInt(localStorage.getItem('snake.high') || '0', 10) || 0;
+  sHigh.textContent = highScore;
+
+  // ---------- Game flow ----------
+  function show(el) { el.classList.remove('hidden'); }
+  function hide(el) { el.classList.add('hidden'); }
+
+  function startGame() {
+    state = newState();
+    initSnake(state);
+    generateFood(state);
+    state.running = true;
+    hide(ovStart); hide(ovOver); hide(ovPause); hide(ovHow);
+    updateHUD();
+    state.lastTick = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function restart() { startGame(); }
+  function quitToMenu() {
+    state.running = false; state.paused = false; state.gameOver = false;
+    hide(ovPause); hide(ovOver);
+    show(ovStart);
+    draw();
+  }
+
+  function togglePause() {
+    if (!state || !state.running || state.gameOver) return;
+    state.paused = !state.paused;
+    if (state.paused) show(ovPause); else { hide(ovPause); state.lastTick = performance.now(); }
+  }
+
+  function endGame() {
+    state.gameOver = true;
+    state.running  = false;
+    if (state.score > highScore) {
+      highScore = state.score;
+      localStorage.setItem('snake.high', String(highScore));
+      sHigh.textContent = highScore;
+    }
+    overText.innerHTML = `You scored <b>${state.score}</b> · level <b>${state.level}</b> · length <b>${state.length}</b>`
+      + (state.score === highScore && state.score > 0 ? ' · <span style="color:var(--fruit)">★ new high!</span>' : '');
+    show(ovOver);
+  }
+
+  function updateHUD() {
+    sScore.textContent = state.score;
+    sLevel.textContent = state.level;
+    sLen.textContent   = state.length;
+  }
+
+  // ---------- Tick ----------
+  function tick() {
+    state.dir = state.pendingDir;
+    let nx = state.head.x, ny = state.head.y;
+    if (state.dir === 'up')    ny--;
+    if (state.dir === 'down')  ny++;
+    if (state.dir === 'left')  nx--;
+    if (state.dir === 'right') nx++;
+
+    if (detectCollision(state, nx, ny, true)) {
+      endGame();
+      return;
+    }
+
+    let ate = false;
+    if (state.food && nx === state.food.x && ny === state.food.y) {
+      growSnake(state, nx, ny);                     // <-- linked-list: insertHead only
+      state.score += 10;
+      state.foodsEaten++;
+      generateFood(state);
+      if (state.foodsEaten % LEVEL_STEP === 0) {
+        state.level++;
+        state.delay = Math.max(MIN_DELAY, BASE_DELAY - (state.level - 1) * 9);
+        addObstacle(state);
+      }
+      if (state.foodsEaten % BONUS_EVERY === 0 && !state.bonus) {
+        generateFood(state, true);
+      }
+      ate = true;
+    } else if (state.bonus && nx === state.bonus.x && ny === state.bonus.y) {
+      growSnake(state, nx, ny);
+      state.score += 50;
+      state.bonus = null;
+      state.bonusTicks = 0;
+      ate = true;
+    }
+
+    if (!ate) moveSnake(state, nx, ny);             // <-- linked-list: insertHead + deleteTail
+
+    if (state.bonus) {
+      state.bonusTicks--;
+      if (state.bonusTicks <= 0) state.bonus = null;
+    }
+
+    updateHUD();
+  }
+
+  // ---------- Render ----------
+  function draw() {
+    if (!state) { drawIdleField(); return; }
+
+    // background grid
+    ctx.fillStyle = theme.grid;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // subtle checker
+    ctx.fillStyle = theme.grid2;
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = (y % 2); x < COLS; x += 2) {
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+      }
+    }
+
+    // obstacles
+    for (const o of state.obstacles) drawCell(o.x, o.y, theme.obst, 4);
+
+    // food
+    if (state.food)  drawDot(state.food.x,  state.food.y,  theme.food);
+    if (state.bonus) drawStar(state.bonus.x, state.bonus.y, theme.fruit,
+                              state.bonusTicks / BONUS_TTL);
+
+    // snake — walk the linked list
+    let i = 0;
+    for (let p = state.head; p; p = p.next, i++) {
+      const isHead = i === 0;
+      drawCell(p.x, p.y, isHead ? theme.head : theme.body, isHead ? 5 : 4);
+      if (isHead) drawEyes(p, state.dir);
+    }
+  }
+
+  function drawIdleField() {
+    ctx.fillStyle = theme.grid;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = theme.grid2;
+    for (let y = 0; y < ROWS; y++)
+      for (let x = (y % 2); x < COLS; x += 2)
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+  }
+
+  function drawCell(x, y, color, r = 4) {
+    const px = x * CELL + 1, py = y * CELL + 1, s = CELL - 2;
+    ctx.fillStyle = color;
+    roundRect(ctx, px, py, s, s, r); ctx.fill();
+  }
+  function drawDot(x, y, color) {
+    const cx = x * CELL + CELL/2, cy = y * CELL + CELL/2;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(cx, cy, CELL/2 - 3, 0, Math.PI*2); ctx.fill();
+    // subtle highlight
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    ctx.beginPath(); ctx.arc(cx - 2, cy - 3, 2, 0, Math.PI*2); ctx.fill();
+  }
+  function drawStar(x, y, color, life) {
+    const cx = x * CELL + CELL/2, cy = y * CELL + CELL/2;
+    const R = CELL/2 - 2, r = R * 0.45;
+    // pulse based on remaining life
+    const pulse = 0.85 + 0.15 * Math.sin((BONUS_TTL - life * BONUS_TTL) * 0.6);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI/2 + i * Math.PI/5;
+      const rr  = (i % 2 === 0 ? R : r) * pulse;
+      const xx  = cx + Math.cos(ang) * rr;
+      const yy  = cy + Math.sin(ang) * rr;
+      if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+  function drawEyes(head, dir) {
+    const cx = head.x * CELL + CELL/2;
+    const cy = head.y * CELL + CELL/2;
+    const off = 4;
+    let e1 = [cx-off, cy-off], e2 = [cx+off, cy-off];
+    if (dir === 'down')  { e1 = [cx-off, cy+off]; e2 = [cx+off, cy+off]; }
+    if (dir === 'left')  { e1 = [cx-off, cy-off]; e2 = [cx-off, cy+off]; }
+    if (dir === 'right') { e1 = [cx+off, cy-off]; e2 = [cx+off, cy+off]; }
+    ctx.fillStyle = '#0b1020';
+    ctx.beginPath(); ctx.arc(e1[0], e1[1], 1.8, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(e2[0], e2[1], 1.8, 0, Math.PI*2); ctx.fill();
+  }
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y,     x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x,     y + h, r);
+    ctx.arcTo(x,     y + h, x,     y,     r);
+    ctx.arcTo(x,     y,     x + w, y,     r);
+    ctx.closePath();
+  }
+
+  // ---------- Main loop ----------
+  function loop(now) {
+    if (!state.running) return;
+    if (state.paused) { state.lastTick = now; requestAnimationFrame(loop); return; }
+
+    if (now - state.lastTick >= state.delay) {
+      state.lastTick = now;
+      tick();
+      if (state.gameOver) { draw(); return; }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // initial paint
+  drawIdleField();
+})();
+</script>
+</body>
+</html>
